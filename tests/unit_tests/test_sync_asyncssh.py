@@ -28,13 +28,20 @@ class TestSyncAsyncssh(unittest.TestCase):
     def sync(self):
         sync_asyncssh.sync(self.upstream, self.manifest, self.requirements)
 
-    def test_pins_both_files_and_is_idempotent(self):
+    def test_syncs_minimum_version_and_is_idempotent(self):
         self.sync()
-        self.assertEqual(json.loads(self.manifest.read_text())["requirements"], ["asyncssh==2.20.0"])
-        self.assertEqual(self.requirements.read_text(), "asyncssh==2.20.0\n")
+        self.assertEqual(json.loads(self.manifest.read_text())["requirements"], ["asyncssh>=2.20.0"])
+        self.assertEqual(self.requirements.read_text(), "asyncssh>=2.20.0\n")
         before = (self.manifest.read_text(), self.requirements.read_text())
         self.sync()
         self.assertEqual(before, (self.manifest.read_text(), self.requirements.read_text()))
+
+    def test_replaces_existing_exact_pins(self):
+        self.manifest.write_text('{"requirements": ["asyncssh==2.20.0"]}', encoding="utf-8")
+        self.requirements.write_text("asyncssh==2.20.0\n", encoding="utf-8")
+        self.sync()
+        self.assertEqual(json.loads(self.manifest.read_text())["requirements"], ["asyncssh>=2.20.0"])
+        self.assertEqual(self.requirements.read_text(), "asyncssh>=2.20.0\n")
 
     def test_rejects_missing_or_ambiguous_upstream_pin(self):
         for content in (

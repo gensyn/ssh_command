@@ -1,4 +1,4 @@
-"""Sync the asyncssh pin with a Home Assistant requirements_all.txt file."""
+"""Sync the asyncssh minimum version with Home Assistant requirements."""
 
 import json
 import re
@@ -17,9 +17,10 @@ def sync(upstream_path: Path, manifest_path: Path, requirements_path: Path) -> N
         line for line in upstream_path.read_text(encoding="utf-8").splitlines()
         if DEPENDENCY_NAME.match(line)
     ]
-    if len(upstream_requirements) != 1 or not UPSTREAM_PIN.fullmatch(upstream_requirements[0]):
+    match = UPSTREAM_PIN.fullmatch(upstream_requirements[0]) if len(upstream_requirements) == 1 else None
+    if not match:
         raise ValueError("Expected exactly one pinned asyncssh requirement in Home Assistant")
-    requirement = upstream_requirements[0]
+    requirement = f"asyncssh>={match.group(1)}"
 
     manifest_text = manifest_path.read_text(encoding="utf-8")
     manifest = json.loads(manifest_text)
