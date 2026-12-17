@@ -115,6 +115,12 @@ Contributions are welcome! Feel free to:
 - 🌐 Contribute translations
 - 📝 Improve documentation
 
+The `asyncssh` requirement is pinned to the version in the latest Home Assistant
+Core release. A daily workflow (also runnable manually) opens a pull request
+when the pin changes. The repository must allow GitHub Actions to create pull
+requests for this workflow to work. Pull requests created with `GITHUB_TOKEN` do
+not trigger the existing push-based CI workflows; validate updates before merging.
+
 ---
 
 ## 📄 License
