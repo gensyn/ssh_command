@@ -7,3 +7,5 @@ updates:
       cronjob: "0 7 * * 1"
       timezone: "CET"
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "asyncssh"
