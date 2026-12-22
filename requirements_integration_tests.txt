@@ -1,1 +1,2 @@
 pytest-homeassistant==2026.12.2
+habluetooth<10
