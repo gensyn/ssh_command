@@ -121,11 +121,72 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
         service_call = self._make_service_call(data)
 
         with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.connect", return_value=_MockConnectRaises(KeyEncryptionError("Incorrect passphrase"))):
-                with self.assertRaises(ServiceValidationError) as ctx:
-                    await self.handler(service_call)
+            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
+                with patch("ssh_command.coordinator.connect", return_value=_MockConnectRaises(KeyEncryptionError("Incorrect passphrase"))):
+                    with self.assertRaises(ServiceValidationError) as ctx:
+                        await self.handler(service_call)
 
         self.assertEqual(ctx.exception.translation_key, "invalid_key_passphrase")
+
+    async def test_passphrase_rejected_for_unencrypted_key(self):
+        data = {
+            "host": "192.0.2.1",
+            "username": "user",
+            "key_file": "/home/user/.ssh/id_rsa",
+            "passphrase": "unexpected",
+            "command": "echo hello",
+            "check_known_hosts": False,
+        }
+        service_call = self._make_service_call(data)
+
+        with patch("pathlib.Path.exists", return_value=True):
+            with patch("ssh_command.coordinator.read_private_key", return_value=MagicMock()):
+                with patch("ssh_command.coordinator.connect") as mock_connect:
+                    with self.assertRaises(ServiceValidationError) as ctx:
+                        await self.handler(service_call)
+
+        self.assertEqual(ctx.exception.translation_key, "passphrase_not_required")
+        mock_connect.assert_not_called()
+
+    async def test_empty_passphrase_is_forwarded_to_connect_for_encrypted_key(self):
+        mock_conn = self._make_mock_conn(stdout="ok", stderr="", exit_status=0)
+        data = {
+            "host": "192.0.2.1",
+            "username": "user",
+            "key_file": "/home/user/.ssh/id_rsa",
+            "passphrase": "",
+            "command": "echo hello",
+            "check_known_hosts": False,
+        }
+        service_call = self._make_service_call(data)
+
+        with patch("pathlib.Path.exists", return_value=True):
+            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
+                with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
+                    await self.handler(service_call)
+
+        call_kwargs = mock_connect.call_args[1]
+        self.assertEqual(call_kwargs["passphrase"], "")
+
+    async def test_passphrase_is_forwarded_to_connect(self):
+        mock_conn = self._make_mock_conn(stdout="ok", stderr="", exit_status=0)
+        data = {
+            "host": "192.0.2.1",
+            "username": "user",
+            "key_file": "/home/user/.ssh/id_rsa",
+            "passphrase": "topsecret",
+            "command": "echo hello",
+            "check_known_hosts": False,
+        }
+        service_call = self._make_service_call(data)
+
+        with patch("pathlib.Path.exists", return_value=True):
+            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
+                with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
+                    await self.handler(service_call)
+
+        call_kwargs = mock_connect.call_args[1]
+        self.assertEqual(call_kwargs["passphrase"], "topsecret")
 
     async def test_permission_denied(self):
         service_call = self._make_service_call(SERVICE_DATA_BASE)
@@ -162,44 +223,6 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
         with patch("ssh_command.coordinator.connect", return_value=_MockConnectRaises(err)):
             with self.assertRaises(OSError):
                 await self.handler(service_call)
-
-    async def test_passphrase_is_forwarded_to_connect(self):
-        mock_conn = self._make_mock_conn(stdout="ok", stderr="", exit_status=0)
-        data = {
-            "host": "192.0.2.1",
-            "username": "user",
-            "key_file": "/home/user/.ssh/id_rsa",
-            "passphrase": "topsecret",
-            "command": "echo hello",
-            "check_known_hosts": False,
-        }
-        service_call = self._make_service_call(data)
-
-        with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
-                await self.handler(service_call)
-
-        call_kwargs = mock_connect.call_args[1]
-        self.assertEqual(call_kwargs["passphrase"], "topsecret")
-
-    async def test_empty_passphrase_is_forwarded_to_connect(self):
-        mock_conn = self._make_mock_conn(stdout="ok", stderr="", exit_status=0)
-        data = {
-            "host": "192.0.2.1",
-            "username": "user",
-            "key_file": "/home/user/.ssh/id_rsa",
-            "passphrase": "",
-            "command": "echo hello",
-            "check_known_hosts": False,
-        }
-        service_call = self._make_service_call(data)
-
-        with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
-                await self.handler(service_call)
-
-        call_kwargs = mock_connect.call_args[1]
-        self.assertEqual(call_kwargs["passphrase"], "")
 
     async def test_input_from_file(self):
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tf:
