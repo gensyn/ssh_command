@@ -73,6 +73,9 @@
     "passphrase_requires_key_file": {
       "message": "Passphrase can only be used when key_file is provided."
     },
+    "passphrase_not_required": {
+      "message": "A passphrase was provided, but the key file is not encrypted."
+    },
     "invalid_key_passphrase": {
       "message": "The key file passphrase is invalid."
     },

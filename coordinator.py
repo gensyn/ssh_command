@@ -22,6 +22,7 @@ from asyncssh import (
     PermissionDenied,
     connect,
     read_known_hosts,
+    read_private_key,
     DEFAULT_PORT,
 )
 
@@ -100,6 +101,18 @@ class SshCommandCoordinator:
             run_kwargs[CONF_INPUT] = input_data
 
         try:
+            if passphrase is not None:
+                try:
+                    await self.hass.async_add_executor_job(read_private_key, key_file)
+                except KeyEncryptionError:
+                    pass
+                else:
+                    raise ServiceValidationError(
+                        "A passphrase was provided, but the key file is not encrypted.",
+                        translation_domain=DOMAIN,
+                        translation_key="passphrase_not_required",
+                    )
+
             async with connect(**conn_kwargs) as conn:
                 result = await conn.run(**run_kwargs)
         except HostKeyNotVerifiable as exc:
