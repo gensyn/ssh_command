@@ -104,8 +104,10 @@ class SshCommandCoordinator:
             if passphrase is not None:
                 try:
                     await self.hass.async_add_executor_job(read_private_key, key_file)
-                except KeyEncryptionError:
-                    pass
+                except (KeyEncryptionError, KeyImportError):
+                    await self.hass.async_add_executor_job(
+                        read_private_key, key_file, passphrase
+                    )
                 else:
                     raise ServiceValidationError(
                         "A passphrase was provided, but the key file is not encrypted.",
