@@ -12,7 +12,14 @@ sys.path.insert(0, absolute_mock_path)
 absolute_plugin_path = str(Path(__file__).parent.parent.parent.parent.absolute())
 sys.path.insert(0, absolute_plugin_path)
 
-from asyncssh import HostKeyNotVerifiable, KeyEncryptionError, KeyImportError, PermissionDenied
+from asyncssh import (
+    HostKeyNotVerifiable,
+    KeyEncryptionError,
+    KeyImportError,
+    PermissionDenied,
+    generate_private_key,
+    read_private_key,
+)
 
 from homeassistant.exceptions import ServiceValidationError
 
@@ -121,12 +128,16 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
         service_call = self._make_service_call(data)
 
         with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
-                with patch("ssh_command.coordinator.connect", return_value=_MockConnectRaises(KeyEncryptionError("Incorrect passphrase"))):
+            with patch("ssh_command.coordinator.read_private_key", side_effect=[
+                KeyImportError("Passphrase must be specified"),
+                KeyEncryptionError("Incorrect passphrase"),
+            ]):
+                with patch("ssh_command.coordinator.connect") as mock_connect:
                     with self.assertRaises(ServiceValidationError) as ctx:
                         await self.handler(service_call)
 
         self.assertEqual(ctx.exception.translation_key, "invalid_key_passphrase")
+        mock_connect.assert_not_called()
 
     async def test_passphrase_rejected_for_unencrypted_key(self):
         data = {
@@ -137,13 +148,14 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
             "command": "echo hello",
             "check_known_hosts": False,
         }
-        service_call = self._make_service_call(data)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_file = Path(tmpdir) / "id_key"
+            generate_private_key("ssh-ed25519").write_private_key(key_file)
+            data["key_file"] = str(key_file)
 
-        with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.read_private_key", return_value=MagicMock()):
-                with patch("ssh_command.coordinator.connect") as mock_connect:
-                    with self.assertRaises(ServiceValidationError) as ctx:
-                        await self.handler(service_call)
+            with patch("ssh_command.coordinator.connect") as mock_connect:
+                with self.assertRaises(ServiceValidationError) as ctx:
+                    await self.handler(self._make_service_call(data))
 
         self.assertEqual(ctx.exception.translation_key, "passphrase_not_required")
         mock_connect.assert_not_called()
@@ -161,7 +173,10 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
         service_call = self._make_service_call(data)
 
         with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
+            with patch("ssh_command.coordinator.read_private_key", side_effect=[
+                KeyImportError("Passphrase must be specified"),
+                MagicMock(),
+            ]):
                 with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
                     await self.handler(service_call)
 
@@ -178,15 +193,42 @@ class TestAsyncExecute(unittest.IsolatedAsyncioTestCase):
             "command": "echo hello",
             "check_known_hosts": False,
         }
-        service_call = self._make_service_call(data)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_file = Path(tmpdir) / "id_key"
+            generate_private_key("ssh-ed25519").write_private_key(
+                key_file, "pkcs8-pem", passphrase="topsecret"
+            )
+            data["key_file"] = str(key_file)
+            service_call = self._make_service_call(data)
 
-        with patch("pathlib.Path.exists", return_value=True):
-            with patch("ssh_command.coordinator.read_private_key", side_effect=KeyEncryptionError("Encrypted key")):
-                with patch("ssh_command.coordinator.connect", return_value=_MockConnect(mock_conn)) as mock_connect:
-                    await self.handler(service_call)
+            def connect_with_key(**kwargs):
+                read_private_key(kwargs["client_keys"], kwargs["passphrase"])
+                return _MockConnect(mock_conn)
 
-        call_kwargs = mock_connect.call_args[1]
-        self.assertEqual(call_kwargs["passphrase"], "topsecret")
+            with patch("ssh_command.coordinator.connect", side_effect=connect_with_key) as mock_connect:
+                await self.handler(service_call)
+
+            self.assertEqual(mock_connect.call_args.kwargs["passphrase"], "topsecret")
+
+    async def test_invalid_key_with_passphrase_is_rejected(self):
+        data = {
+            "host": "192.0.2.1",
+            "username": "user",
+            "passphrase": "topsecret",
+            "command": "echo hello",
+            "check_known_hosts": False,
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_file = Path(tmpdir) / "invalid_key"
+            key_file.write_text("not a private key")
+            data["key_file"] = str(key_file)
+
+            with patch("ssh_command.coordinator.connect") as mock_connect:
+                with self.assertRaises(ServiceValidationError) as ctx:
+                    await self.handler(self._make_service_call(data))
+
+        self.assertEqual(ctx.exception.translation_key, "invalid_key_file")
+        mock_connect.assert_not_called()
 
     async def test_permission_denied(self):
         service_call = self._make_service_call(SERVICE_DATA_BASE)
