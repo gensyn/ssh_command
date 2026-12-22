@@ -77,7 +77,7 @@
       "message": "Die Passphrase für die Schlüsseldatei ist ungültig."
     },
     "invalid_key_file": {
-      "message": "Die Schlüsseldatei ist kein gültiger privater Schlüssel."
+      "message": "Die Schlüsseldatei ist kein gültiger privater Schlüssel. Benötigt die Datei vielleicht ein Password?"
     },
     "known_hosts_with_check_disabled": {
       "message": "Bekannte Hosts wurden angegeben, obwohl die Überprüfung deaktiviert ist."
