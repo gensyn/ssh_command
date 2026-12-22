@@ -119,7 +119,7 @@ class SshCommandCoordinator:
         except KeyImportError as exc:
             _LOGGER.warning("Invalid key file for %s@%s: %s", username, host, exc)
             raise ServiceValidationError(
-                "The key file is not a valid private key.",
+                "The key file is not a valid private key. Maybe the file requires a password?",
                 translation_domain=DOMAIN,
                 translation_key="invalid_key_file",
             ) from exc

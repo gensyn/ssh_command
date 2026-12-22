@@ -77,7 +77,7 @@
       "message": "The key file passphrase is invalid."
     },
     "invalid_key_file": {
-      "message": "The key file is not a valid private key."
+      "message": "The key file is not a valid private key. Maybe the file requires a password?"
     },
     "known_hosts_with_check_disabled": {
       "message": "Known hosts provided while check known hosts is disabled."
