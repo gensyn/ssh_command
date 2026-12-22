@@ -1,0 +1,47 @@
+name: Sync asyncssh with Home Assistant
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest Home Assistant release requirements
+        id: home-assistant
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api repos/home-assistant/core/releases/latest --jq .tag_name)
+          test -n "$release"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          gh api --method GET \
+            -H "Accept: application/vnd.github.raw+json" \
+            repos/home-assistant/core/contents/requirements_all.txt \
+            -f "ref=$release" > "$RUNNER_TEMP/home-assistant-requirements.txt"
+
+      - name: Sync dependency
+        run: python scripts/sync_asyncssh.py "$RUNNER_TEMP/home-assistant-requirements.txt"
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: sync-home-assistant-asyncssh
+          delete-branch: true
+          add-paths: |
+            manifest.json
+            requirements.txt
+          commit-message: "Sync asyncssh with Home Assistant"
+          title: "Sync asyncssh with Home Assistant"
+          body: |
+            Sync the asyncssh requirement with Home Assistant Core ${{ steps.home-assistant.outputs.release }}.

@@ -23,6 +23,7 @@ from asyncssh import (
     SSHKnownHosts,
     connect,
     read_known_hosts,
+    read_private_key,
     DEFAULT_PORT,
 )
 
@@ -101,6 +102,20 @@ class SshCommandCoordinator:
             run_kwargs[CONF_INPUT] = input_data
 
         try:
+            if passphrase is not None:
+                try:
+                    await self.hass.async_add_executor_job(read_private_key, key_file)
+                except (KeyEncryptionError, KeyImportError):
+                    await self.hass.async_add_executor_job(
+                        read_private_key, key_file, passphrase
+                    )
+                else:
+                    raise ServiceValidationError(
+                        "A passphrase was provided, but the key file is not encrypted.",
+                        translation_domain=DOMAIN,
+                        translation_key="passphrase_not_required",
+                    )
+
             async with connect(**conn_kwargs) as conn:
                 result = await conn.run(**run_kwargs)
         except HostKeyNotVerifiable as exc:
@@ -120,7 +135,7 @@ class SshCommandCoordinator:
         except KeyImportError as exc:
             _LOGGER.warning("Invalid key file for %s@%s: %s", username, host, exc)
             raise ServiceValidationError(
-                "The key file is not a valid private key.",
+                "The key file is not a valid private key. Maybe the file requires a password?",
                 translation_domain=DOMAIN,
                 translation_key="invalid_key_file",
             ) from exc
